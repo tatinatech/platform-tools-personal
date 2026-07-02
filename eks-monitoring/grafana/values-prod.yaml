@@ -1,0 +1,15 @@
+# =============================================================================
+# eks-monitoring/grafana/values-prod.yaml
+# Production environment overrides (not deployed yet — defined for completeness)
+# =============================================================================
+
+gateway:
+  host: "grafana-ubuntu-prod.312ubuntu.com"
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

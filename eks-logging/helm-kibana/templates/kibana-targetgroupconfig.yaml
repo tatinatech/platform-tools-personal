@@ -1,0 +1,15 @@
+apiVersion: gateway.k8s.aws/v1beta1
+kind: TargetGroupConfiguration
+metadata:
+  name: kibana
+  namespace: {{ .Values.namespace }}
+spec:
+  targetReference:
+    kind: Service
+    name: kibana
+  defaultConfiguration:
+    targetType: ip
+    healthCheckConfig:
+      healthCheckPath: /api/status
+      matcher:
+        httpCode: "200,302"

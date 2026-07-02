@@ -1,0 +1,132 @@
+# =============================================================================
+# eks-monitoring/slo-traffic/proshop-order-gen.yaml
+#
+# Synthetic traffic for the Proshop "order success rate" SLO.
+#
+# The Proshop order SLO measures `POST /api/orders` 2xx. That endpoint requires a
+# logged-in user (JWT cookie), so plain GET probes only ever produce 401s. This
+# generator runs the real journey — authenticate -> fetch a product -> place an
+# order — on a loop, producing genuine 2xx orders so the SLO recording rules
+# (slo:proshop_order_success_rate:*) have data to track.
+#
+# NOT part of the Helm charts / CI deploy — apply manually:
+#   kubectl apply -f eks-monitoring/slo-traffic/proshop-order-gen.yaml
+# Remove when you no longer need synthetic traffic:
+#   kubectl delete -f eks-monitoring/slo-traffic/proshop-order-gen.yaml
+#
+# Uses the seeded Proshop account (admin@email.com / 123456). Override via env.
+# Stdlib Python only (no image deps). The JWT cookie is set Secure; over in-cluster
+# http we clear that flag in the cookie jar so it is sent (fine for synthetic load).
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proshop-order-gen
+  namespace: proshop
+  labels:
+    app: proshop-order-gen
+    purpose: synthetic-slo-traffic
+data:
+  order_gen.py: |
+    import os, time, json, urllib.request, urllib.error, http.cookiejar
+
+    BASE     = os.environ.get("BASE", "http://proshop-backend.proshop.svc.cluster.local:5000")
+    EMAIL    = os.environ.get("EMAIL", "admin@email.com")
+    PASSWORD = os.environ.get("PASSWORD", "123456")
+    INTERVAL = float(os.environ.get("INTERVAL", "5"))
+
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+    def call(method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(BASE + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            r = opener.open(req, timeout=10)
+            return r.status, json.loads(r.read() or "null")
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except Exception as e:
+            return 0, str(e)
+
+    def login():
+        st, _ = call("POST", "/api/users/auth", {"email": EMAIL, "password": PASSWORD})
+        # JWT cookie is Secure; clear that flag so it is sent over in-cluster http
+        for c in cj:
+            c.secure = False
+        return st
+
+    def first_product():
+        st, body = call("GET", "/api/products")
+        items = body.get("products", body) if isinstance(body, dict) else body
+        return items[0] if isinstance(items, list) and items else None
+
+    def place_order(p):
+        order = {
+            "orderItems": [{
+                "_id": p["_id"], "name": p["name"], "qty": 1,
+                "image": p.get("image", "/i.jpg"), "price": p["price"], "product": p["_id"],
+            }],
+            "shippingAddress": {"address": "1 Test St", "city": "Test", "postalCode": "00000", "country": "US"},
+            "paymentMethod": "PayPal",
+            "itemsPrice": p["price"], "taxPrice": 0, "shippingPrice": 0, "totalPrice": p["price"],
+        }
+        return call("POST", "/api/orders", order)[0]
+
+    print(f"[order-gen] BASE={BASE} interval={INTERVAL}s user={EMAIL}", flush=True)
+    print("[order-gen] login:", login(), flush=True)
+    ok = err = 0
+    while True:
+        p = first_product()
+        if not p:
+            print("[order-gen] no products yet; re-login", flush=True); login(); time.sleep(INTERVAL); continue
+        st = place_order(p)
+        if st == 401:                      # cookie expired -> re-auth
+            login(); st = place_order(p)
+        ok += (200 <= st < 300); err += not (200 <= st < 300)
+        print(f"[order-gen] POST /api/orders -> {st}  (ok={ok} err={err})", flush=True)
+        time.sleep(INTERVAL)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proshop-order-gen
+  namespace: proshop
+  labels:
+    app: proshop-order-gen
+    purpose: synthetic-slo-traffic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: proshop-order-gen
+  template:
+    metadata:
+      labels:
+        app: proshop-order-gen
+        purpose: synthetic-slo-traffic
+    spec:
+      containers:
+        - name: order-gen
+          image: python:3.12-alpine
+          command: ["python3", "/app/order_gen.py"]
+          env:
+            - name: BASE
+              value: "http://proshop-backend.proshop.svc.cluster.local:5000"
+            - name: INTERVAL
+              value: "5"
+          volumeMounts:
+            - name: script
+              mountPath: /app
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+      volumes:
+        - name: script
+          configMap:
+            name: proshop-order-gen

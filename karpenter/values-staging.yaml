@@ -1,0 +1,10 @@
+# Karpenter Helm values — STAGING overlay.
+#
+# Layered ON TOP of the dev base: `helm ... -f values.yaml -f values-staging.yaml`.
+# Carries only staging's diff from values.yaml. Defined for completeness — staging is
+# NOT wired into the deploy workflow today (only dev deploys).
+#
+# Two controller replicas → leader-election failover. The chart's HA defaults (PDB
+# maxUnavailable 1, zone topology spread, hostname anti-affinity) are inherited from
+# the base, so 2 replicas is HA without any further overrides.
+replicas: 2

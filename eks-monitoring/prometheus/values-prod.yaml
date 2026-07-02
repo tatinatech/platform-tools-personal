@@ -1,0 +1,14 @@
+# =============================================================================
+# eks-monitoring/prometheus/values-prod.yaml
+# Production environment overrides (not deployed yet — defined for completeness)
+# =============================================================================
+
+retention: 30d
+
+storage:
+  size: 50Gi
+
+externalLabels:
+  cluster: ubuntu-dev-cluster
+  team: ubuntu
+  environment: prod

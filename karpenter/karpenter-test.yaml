@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: karpenter-test
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: karpenter-test
+  template:
+    metadata:
+      labels:
+        app: karpenter-test
+    spec:
+      containers:
+      - name: pause
+        # Pulled via the ECR pull-through cache (3.9 already warm) so layers ride the
+        # free S3 gateway path instead of metered NAT64. Account ID is us-east-1 / 383585068161.
+        image: 383585068161.dkr.ecr.us-east-1.amazonaws.com/ecr-public/eks-distro/kubernetes/pause:3.9
+        resources:
+          requests:
+            cpu: "1"
+            memory: "1Gi"

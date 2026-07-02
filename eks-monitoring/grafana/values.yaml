@@ -1,0 +1,25 @@
+# =============================================================================
+# eks-monitoring/grafana/values.yaml
+# Shared defaults for the Grafana chart
+# Owner: Elena Furtuna Pinar (MRP25CUBUN-6)
+# =============================================================================
+
+team: ubuntu
+namespace: monitoring
+
+gateway:
+  host: "grafana-ubuntu-dev.312ubuntu.com"
+
+image:
+  tag: "11.1.4"
+
+adminSecret:
+  name: grafana-admin-secret
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi

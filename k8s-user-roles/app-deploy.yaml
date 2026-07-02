@@ -1,0 +1,70 @@
+# ClusterRole: app-deploy
+# Used by: App-*-EKSDeploy-Role-dev (GHA CI/CD roles per app)
+# Mapped via EKS Access Entry in terraform-infra-25c-ubuntu/modules/iam/main.tf
+#
+# Permissions: deploy workloads (apply manifests) — cannot exec into pods
+# secrets added for Helm release management (Helm stores state in secrets)
+# namespaces create added for Helm --create-namespace support
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: app-deploy
+rules:
+# pods: read-only (create on pods grants implicit exec — security boundary)
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+# namespaces: read + create (Helm needs create for --create-namespace; delete is destructive — intentionally omitted)
+- apiGroups: [""]
+  resources: ["namespaces"]
+  verbs: ["get", "list", "watch", "create"]
+# workload support resources: full CRUD
+- apiGroups: [""]
+  resources: ["services", "endpoints", "configmaps", "events",
+               "persistentvolumeclaims", "serviceaccounts"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# secrets: required by Helm to manage release state
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses", "networkpolicies"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# Gateway API: HTTPRoutes (apps migrated from Ingress → Gateway API).
+# Gateways/GatewayClasses are platform-owned (platform-tools/gateway) — apps only manage their own routes.
+- apiGroups: ["gateway.networking.k8s.io"]
+  resources: ["httproutes"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# Secrets Store CSI: SecretProviderClass CRs (apps mount AWS Secrets Manager via CSI).
+# The driver's own SA syncs the resulting K8s Secret — apps only manage the SPC.
+- apiGroups: ["secrets-store.csi.x-k8s.io"]
+  resources: ["secretproviderclasses"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["autoscaling"]
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["batch"]
+  resources: ["jobs", "cronjobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# PodDisruptionBudgets: availability guarantees during voluntary disruptions
+# (node drain / Karpenter consolidation). Pre-authorized for app charts.
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# pods/exec, pods/attach — intentionally omitted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: app-deploy-binding
+subjects:
+- kind: Group
+  name: app-deploy-group
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: app-deploy
+  apiGroup: rbac.authorization.k8s.io

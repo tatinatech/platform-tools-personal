@@ -1,0 +1,20 @@
+# Karpenter Helm values — PROD overlay.
+#
+# Layered ON TOP of the dev base: `helm ... -f values.yaml -f values-prod.yaml`.
+# Carries only prod's diff from values.yaml. Defined for completeness — prod is NOT
+# wired into the deploy workflow today (only dev deploys).
+#
+# Two controller replicas → leader-election failover (chart HA defaults — PDB, zone
+# spread, hostname anti-affinity — inherited from the base).
+replicas: 2
+
+# Larger controller footprint for prod-scale reconcile/provisioning load. Memory
+# request==limit (no OOM surprises); CPU request raised, limit headroom for bursts.
+controller:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "1"
+      memory: 1Gi

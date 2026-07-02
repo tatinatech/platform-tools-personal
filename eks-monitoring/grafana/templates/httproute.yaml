@@ -1,0 +1,68 @@
+# =============================================================================
+# eks-monitoring/grafana/templates/httproute.yaml
+#
+# HTTPRoutes for Grafana — uses Gateway API (story 1.3).
+# Attaches to the team-gateway in the platform-tools namespace.
+# Replaces the ingress-nginx Ingress resource.
+# Host is set per-environment in values-{env}.yaml.
+#
+# Two routes (same pattern as logging/kibana on this gateway):
+#   1. main  → bound to the HTTPS (:443) listener, backends to Grafana
+#   2. redirect → bound to the HTTP (:80) listener, 301s everything to https
+# Binding the main route to sectionName: https (not both listeners) is what lets
+# the :80 redirect route own port 80 without a redirect loop.
+# =============================================================================
+
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-grafana
+  namespace: {{ .Values.namespace }}
+  labels:
+    team: {{ .Values.team }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: team-gateway
+      namespace: platform-tools
+      sectionName: https
+  hostnames:
+    - {{ .Values.gateway.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ .Release.Name }}-grafana
+          port: 80
+---
+# HTTP→HTTPS redirect: anything arriving on the :80 listener for the Grafana host
+# is 301'd to https. No backend — the Gateway answers the redirect itself.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-grafana-http-redirect
+  namespace: {{ .Values.namespace }}
+  labels:
+    team: {{ .Values.team }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: team-gateway
+      namespace: platform-tools
+      sectionName: http
+  hostnames:
+    - {{ .Values.gateway.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

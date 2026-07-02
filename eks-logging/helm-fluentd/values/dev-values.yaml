@@ -1,0 +1,2 @@
+serviceAccount:
+  iamRoleArn: "arn:aws:iam::383585068161:role/fluentd-s3-role-25c-ubuntu"

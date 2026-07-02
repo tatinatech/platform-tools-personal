@@ -1,0 +1,10 @@
+apiVersion: v2
+name: prometheus
+description: Prometheus monitoring for the 312school Ubuntu EKS cluster
+type: application
+version: 0.1.0
+appVersion: "2.52.0"
+
+maintainers:
+  - name: Elena Furtuna Pinar
+    email: elena.fur@edu.312school.com

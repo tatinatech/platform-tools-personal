@@ -1,0 +1,14 @@
+# =============================================================================
+# eks-monitoring/prometheus/values-staging.yaml
+# Staging environment overrides (not deployed yet — defined for completeness)
+# =============================================================================
+
+retention: 15d
+
+storage:
+  size: 20Gi
+
+externalLabels:
+  cluster: ubuntu-dev-cluster
+  team: ubuntu
+  environment: staging

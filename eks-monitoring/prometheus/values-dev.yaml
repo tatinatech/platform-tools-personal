@@ -1,0 +1,12 @@
+# =============================================================================
+# eks-monitoring/prometheus/values-dev.yaml
+# Dev environment overrides
+# =============================================================================
+
+storage:
+  size: 10Gi
+
+externalLabels:
+  cluster: ubuntu-dev-cluster
+  team: ubuntu
+  environment: dev

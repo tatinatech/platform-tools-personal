@@ -1,0 +1,10 @@
+apiVersion: v2
+name: grafana
+description: Grafana deployment for the 312school Ubuntu EKS cluster
+type: application
+version: 0.1.0
+appVersion: "11.1.4"
+
+maintainers:
+  - name: Elena Furtuna Pinar
+    email: elena.fur@edu.312school.com

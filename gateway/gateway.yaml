@@ -1,0 +1,50 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: team-gateway
+  namespace: platform-tools
+spec:
+  gatewayClassName: alb
+  # parametersRef links this Gateway to the LoadBalancerConfiguration CR.
+  # Without this, LBC ignores the CR and falls back to ResolveViaDiscovery,
+  # which picks up the wrong (private/IPv6-only) subnets and fails with
+  # "insufficient available IP addresses" even when public subnets have 16k+ IPs.
+  infrastructure:
+    parametersRef:
+      group: gateway.k8s.aws
+      kind: LoadBalancerConfiguration
+      name: team-gateway
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      # Allow HTTPRoutes from any namespace to attach to this Gateway
+      allowedRoutes:
+        namespaces:
+          from: All
+    # HTTPS listener added by Story 1.5: terminates TLS at the Gateway/ALB using
+    # the production wildcard cert minted by cert-manager into Secret
+    # wildcard-312ubuntu-tls. Kept SIDE-BY-SIDE with the http:80 listener
+    # rather than replacing it — removing :80 would break any HTTPRoute still
+    # served over HTTP; an HTTP→HTTPS redirect is a separate, deliberate change.
+    - name: https
+      port: 443
+      protocol: HTTPS
+      # Matches the wildcard cert SAN; existing HTTPRoutes
+      # (proshop/versus/kibana/grafana -ubuntu-dev.312ubuntu.com) all fall under
+      # *.312ubuntu.com and will attach to this listener by hostname match.
+      hostname: "*.312ubuntu.com"
+      tls:
+        # Terminate: TLS ends at the ALB; backends remain plain HTTP.
+        mode: Terminate
+        certificateRefs:
+          # No namespace field: the Secret lives in platform-tools, same as this
+          # Gateway, so no ReferenceGrant is needed. Co-locating the wildcard
+          # cert with the Gateway is deliberate — it avoids cross-namespace
+          # cert plumbing.
+          - kind: Secret
+            name: wildcard-312ubuntu-tls
+      # Mirrors the http listener so the same HTTPRoutes can attach.
+      allowedRoutes:
+        namespaces:
+          from: All

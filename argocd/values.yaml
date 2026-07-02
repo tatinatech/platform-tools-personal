@@ -1,0 +1,16 @@
+
+global:
+  domain: argocd-ubuntu-dev.312ubuntu.com
+configs:
+  params:
+    server.insecure: true
+server:
+  ingress:
+    enabled: true
+    ingressClassName: alb
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/ip-address-type: dualstack
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    hostname: argocd-ubuntu-dev.312ubuntu.com

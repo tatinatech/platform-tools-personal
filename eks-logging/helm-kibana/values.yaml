@@ -1,0 +1,24 @@
+namespace: logging
+
+image: 383585068161.dkr.ecr.us-east-1.amazonaws.com/kibana
+imageTag: "8.13.0-linux-amd64"
+
+resources:
+  requests:
+    memory: "512Mi"
+    cpu: "250m"
+  limits:
+    memory: "1Gi"
+    cpu: "500m"
+
+elasticsearch:
+  host: "http://elasticsearch:9200"
+  user: "kibana_system"
+  credentialsSecret: kibana-credentials
+
+host: "kibana-ubuntu-dev.312ubuntu.com"
+allowedSourceIP: "104.3.223.152/32"
+
+gateway:
+  name: team-gateway
+  namespace: platform-tools

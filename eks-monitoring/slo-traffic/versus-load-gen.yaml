@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: versus-load-gen
+  namespace: versus
+  labels:
+    app: versus-load-gen
+    purpose: synthetic-slo-traffic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: versus-load-gen
+  template:
+    metadata:
+      labels:
+        app: versus-load-gen
+        purpose: synthetic-slo-traffic
+    spec:
+      containers:
+        - name: load
+          image: curlimages/curl:8.10.1
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "Generating synthetic traffic to Versus /api/v1/categories/ ..."
+              while true; do
+                curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" \
+                  http://versus-backend.versus.svc.cluster.local:8080/api/v1/categories/
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi

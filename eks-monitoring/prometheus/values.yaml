@@ -1,0 +1,36 @@
+# =============================================================================
+# eks-monitoring/prometheus/values.yaml
+# Shared defaults for the Prometheus chart
+# Owner: Elena Furtuna Pinar (MRP25CUBUN-6)
+# =============================================================================
+
+team: ubuntu
+namespace: monitoring
+
+image:
+  tag: "v2.52.0"
+
+retention: 7d
+
+storage:
+  size: 10Gi
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+
+externalLabels:
+  cluster: ubuntu-dev-cluster
+  team: ubuntu
+  environment: dev
+
+scrapeTargets:
+  versus:
+    enabled: true 
+  proshop:
+    enabled: true
+

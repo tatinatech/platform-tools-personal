@@ -1,0 +1,16 @@
+# =============================================================================
+# eks-monitoring/alertmanager/values-staging.yaml
+# Staging environment overrides (not deployed yet — defined for completeness)
+# =============================================================================
+
+alertmanager:
+  persistence:
+    size: 2Gi
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi

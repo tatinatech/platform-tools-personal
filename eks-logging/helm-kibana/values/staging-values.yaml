@@ -1,0 +1,2 @@
+host: "kibana-ubuntu-staging.312ubuntu.com"
+allowedSourceIP: "REPLACE_WITH_OFFICE_IP/32"

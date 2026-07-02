@@ -1,0 +1,18 @@
+# secrets-store-csi-driver-provider-aws values for eks-dev.
+# Chart pinned at 3.1.1 under chart/secrets-store-csi-driver-provider-aws/.
+# Defaults (50m/100Mi req=lim, port 8989, hostPath /var/run/secrets-store-csi-providers)
+# are appropriate; only the items below need overriding.
+
+# NOTE: upstream this chart bundles a conditional secrets-store-csi-driver
+# subchart. We install the driver as its OWN Helm release from
+# secrets-store-csi-driver/, so the bundled subchart was deleted (and its
+# dependency severed in Chart.yaml + Chart.lock) — driver/provider are now
+# independently versioned and the double-install tripwire is gone. Because
+# the dependency no longer exists, there is no secrets-store-csi-driver.*
+# override here.
+
+# Be explicit about the region instead of relying on IMDS lookup at boot.
+# Removes one IMDS round-trip per pod and avoids any region-detection
+# surprises on the IPv6-primary cluster (cluster is us-east-1).
+# Key confirmed in this chart at values.yaml:6.
+awsRegion: us-east-1

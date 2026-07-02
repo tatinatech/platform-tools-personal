@@ -1,0 +1,2 @@
+host: "kibana-ubuntu-dev.312ubuntu.com"
+allowedSourceIP: "104.3.223.152/32"

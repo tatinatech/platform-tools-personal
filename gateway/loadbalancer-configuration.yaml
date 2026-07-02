@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-tools
+---
+apiVersion: gateway.k8s.aws/v1beta1
+kind: LoadBalancerConfiguration
+metadata:
+  name: team-gateway
+  namespace: platform-tools
+spec:
+  scheme: internet-facing
+  ipAddressType: dualstack
+  tags:
+    team: ubuntu
+    component: platform-tools
+    environment: dev
+  # Tag-based subnet discovery: selects all subnets tagged kubernetes.io/role/elb=1
+  # (set by Story 1.1 on the 3 public /18 subnets).
+  # Works because Gateway is linked to this LBC via spec.infrastructure.parametersRef —
+  # without that link the controller ignores this CR entirely and falls back to
+  # ResolveViaDiscovery, which picks up the wrong (private/IPv6-only) subnets.
+  loadBalancerSubnetsSelector:
+    kubernetes.io/role/elb:
+      - "1"
+  # HTTPS:443 listener cert — AWS-specific wiring.
+  # The Gateway's tls.certificateRefs (Secret wildcard-312ubuntu-tls) is IGNORED by
+  # the AWS Load Balancer Controller: it discovers/attaches certs from ACM, not K8s
+  # Secrets. So the cert-manager-issued wildcard is imported into ACM and pinned here
+  # by ARN — explicit pin, not hostname discovery: deterministic on a shared account,
+  # and lets the alb-controller role grant be scoped to acm:DescribeCertificate on
+  # this ARN alone. NOTE (dev): this ACM cert is a ONE-OFF MANUAL IMPORT and does NOT
+  # auto-renew; cert-manager rotates the Secret ~every 60d, so re-import before expiry.
+  listenerConfigurations:
+    - protocolPort: HTTPS:443
+      defaultCertificate: arn:aws:acm:us-east-1:383585068161:certificate/8dac4757-f5fb-4c41-982b-c4fbb3ed9111

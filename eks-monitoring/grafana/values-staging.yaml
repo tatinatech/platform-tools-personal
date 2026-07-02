@@ -1,0 +1,15 @@
+# =============================================================================
+# eks-monitoring/grafana/values-staging.yaml
+# Staging environment overrides (not deployed yet — defined for completeness)
+# =============================================================================
+
+gateway:
+  host: "grafana-ubuntu-staging.312ubuntu.com"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi

@@ -1,0 +1,29 @@
+# Karpenter Helm values — dev base, deployed by the workflow via `-f`.
+# Staging/prod overlays (values-<env>.yaml) layer on top and carry only their diff.
+# Account/cluster-specific values (role ARN, clusterName, interruptionQueue, image
+# repository/tag/digest) are injected via --set at deploy time — do NOT hardcode
+# account IDs or cluster names here.
+
+# dev runs a single controller; overlays raise this to 2 for leader-election failover.
+replicas: 1
+
+controller:
+  # requests==limits on memory to avoid OOM; CPU is burstable.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+settings:
+  # false → Karpenter fetches live pricing (pricing API reachable via NAT64) instead of
+  # its static table. Flip to true only if NAT64 egress is removed.
+  isolatedVPC: false
+  # Self-discover cluster details (incl. the IPv6 service CIDR for clusterDNS) via
+  # eks:DescribeCluster; without it IPv6 nodes can come up with the wrong DNS.
+  eksControlPlane: true
+
+# PDB, topologySpreadConstraints, and pod anti-affinity are intentionally left at the
+# chart's HA defaults (correct for staging/prod; the single dev replica still fits).

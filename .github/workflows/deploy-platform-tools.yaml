@@ -1,0 +1,268 @@
+name: 'Workflow - Deploy Platform Tools'
+on:
+  push:
+    branches:
+      - feature/**
+      - main
+  workflow_dispatch:
+    inputs:
+      cluster_name:
+        description: 'EKS cluster to deploy to'
+        required: true
+        default: 'ubuntu-dev-cluster'
+        type: choice
+        options:
+          - ubuntu-dev-cluster
+          - eks-dev
+
+
+permissions:
+  id-token: write
+  contents: read
+env:
+  AWS_REGION: "us-east-1"
+  ENVIRONMENT_STAGE: "dev"
+  KARPENTER_VERSION: "1.12.1"
+jobs:
+  deploy-platform-tools:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    environment: dev
+    steps:
+      - uses: actions/checkout@v3
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.IAM_ROLE }}
+          role-session-name: GitHubActionsRoleSession
+          aws-region: ${{ env.AWS_REGION }}
+       
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: v3.14.0
+
+      - name: Login to EKS - update kubeconfig
+        run: aws eks update-kubeconfig --name ubuntu-${ENVIRONMENT_STAGE}-cluster --region $AWS_REGION
+
+
+      # Add deployment steps for each tool below
+      #- name: Deploy ingress-nginx controller
+      #  run: kubectl apply -f ingress-nginx/deploy.yaml
+
+      - name: Install Gateway API CRDs
+        # v1.5.0 required — LBC v3.3.0 imports sigs.k8s.io/gateway-api v1.5.0
+        run: kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.0/standard-install.yaml
+
+      - name: Install AWS Load Balancer Controller
+        run: |
+          helm repo add eks https://aws.github.io/eks-charts
+          helm repo update
+          helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+            --version 3.3.0 \
+            --namespace kube-system \
+            --values aws-load-balancer-controller/values.yaml \
+            --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=${{ vars.ALB_CONTROLLER_IAM_ROLE_ARN }} \
+            --wait
+
+      - name: Create GatewayClass
+        # LBC does not auto-create GatewayClass. controllerName in v3.x is gateway.k8s.aws/alb
+        run: kubectl apply -f gateway/gatewayclass.yaml
+
+      - name: Deploy LoadBalancerConfiguration
+        # Must be applied before the Gateway — Gateway's parametersRef points to this CR
+        run: kubectl apply -f gateway/loadbalancer-configuration.yaml
+
+      - name: Deploy shared Gateway
+        run: kubectl apply -f gateway/gateway.yaml
+
+      - name: Deploy ArgoCD
+        run: |
+          helm repo add argo https://argoproj.github.io/argo-helm
+          helm repo update
+          helm upgrade --install argocd argo/argo-cd \
+            --version 9.5.21 \
+            --namespace argocd \
+            --create-namespace \
+            --values argocd/values.yaml \
+            --wait
+
+
+      - name: Pre-warm Karpenter controller image into ECR pull-through cache
+        run: |
+          # Import the controller image into the ECR pull-through cache (pull-by-tag
+          # triggers the server-side import) so image layers ride the free S3 path,
+          # not metered NAT64.
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login --username AWS --password-stdin "$REGISTRY"
+          docker pull "${REGISTRY}/ecr-public/karpenter/controller:${KARPENTER_VERSION}"
+          
+      - name: Deploy Karpenter
+        env:
+          CLUSTER_NAME: ubuntu-${{ env.ENVIRONMENT_STAGE }}-cluster
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          # Controller image read from the warm pull-through cache (pinned by digest below).
+          PULLTHROUGH="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/ecr-public/karpenter/controller"
+          # Controller role ARN by convention: karpenter-controller-<cluster>
+          KARPENTER_CONTROLLER_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/karpenter-controller-${CLUSTER_NAME}"
+
+          # Chart vendored at karpenter/chart/; keep it and image.tag in lockstep
+          # with KARPENTER_VERSION. image.digest pins the 1.12.1 multi-arch INDEX
+          # digest so the deploy is reproducible and matches the pre-warmed
+          # pull-through image — re-resolve it on any version bump. Dev base +
+          # replicas live in karpenter/values.yaml (-f); only account/cluster-derived
+          # values are passed via --set.
+          helm upgrade --install karpenter karpenter/chart \
+            --namespace karpenter --create-namespace \
+            -f karpenter/values.yaml \
+            --set "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=${KARPENTER_CONTROLLER_ROLE_ARN}" \
+            --set settings.clusterName="${CLUSTER_NAME}" \
+            --set settings.interruptionQueue="karpenter-${CLUSTER_NAME}" \
+            --set controller.image.repository="${PULLTHROUGH}" \
+            --set controller.image.tag="${KARPENTER_VERSION}" \
+            --set controller.image.digest="sha256:61c1872a00f6eb4ba89d830d359d4c61757d0239a89ecfb748d609a9a81ea1f2" \
+            --wait
+          envsubst < karpenter/ec2nodeclass.yaml | kubectl apply -f -
+          kubectl apply -f karpenter/nodepool.yaml
+
+      - name: Deploy EKS Logging
+        run: |
+            echo "Deploy EKS Logging steps go here"    
+            for chart in elasticsearch fluentd kibana; do
+              helm upgrade --install $chart ./eks-logging/helm-${chart} \
+                --namespace logging \
+                --create-namespace \
+                --values ./eks-logging/helm-${chart}/values/${ENVIRONMENT_STAGE}-values.yaml \
+                --wait \
+                --timeout 5m
+            done
+      
+      # EKS Monitoring — Prometheus (raw self-managed: scrape config + rules in ConfigMaps)
+      - name: Deploy Prometheus
+        run: |
+          helm upgrade --install monitoring eks-monitoring/prometheus \
+            --namespace monitoring \
+            --create-namespace \
+            -f eks-monitoring/prometheus/values.yaml \
+            -f eks-monitoring/prometheus/values-dev.yaml \
+            --wait \
+            --timeout 5m
+
+      - name: Deploy cert-manager (Story 1.5)
+        run: |
+            helm upgrade --install cert-manager ./cert-manager/chart/cert-manager \
+              --namespace cert-manager --create-namespace \
+              -f cert-manager/values.yaml \
+              --set 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn'=${{ vars.CERT_MANAGER_IAM_ROLE_ARN }} \
+              --wait --timeout 5m
+
+      - name: Wait for cert-manager webhook
+        run: |
+            kubectl wait --for=condition=Available deployment/cert-manager-webhook \
+              -n cert-manager --timeout=180s
+
+      - name: Ensure platform-tools namespace exists
+        run: |
+            kubectl create namespace platform-tools --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Apply cert-manager ClusterIssuers and test certificate
+        run: |
+            for attempt in 1 2 3; do
+              if kubectl apply -f cert-manager/manifests/clusterissuer-staging.yaml; then
+                break
+              fi
+              echo "ClusterIssuer apply attempt $attempt failed — webhook may still be warming; sleeping 10s"
+              sleep 10
+              if [ "$attempt" = "3" ]; then
+                echo "ClusterIssuer apply failed after 3 attempts"
+                exit 1
+              fi
+            done
+            kubectl apply -f cert-manager/manifests/clusterissuer-prod.yaml
+           
+      - name: Apply wildcard certificate (PROD)
+        run: kubectl apply -f cert-manager/manifests/certificate-wildcard.yaml
+
+      - name: Validate wildcard certificate (PROD)
+        run: |
+            if ! kubectl wait certificate/wildcard-312ubuntu -n platform-tools \
+                --for=condition=Ready --timeout=10m; then
+              echo "::group::wildcard-312ubuntu describe"
+              kubectl describe certificate/wildcard-312ubuntu -n platform-tools || true
+              echo "::endgroup::"
+              echo "::group::ACME challenges"
+              kubectl get challenge -n platform-tools -o wide || true
+              echo "::endgroup::"
+              echo "::group::cert-manager controller logs"
+              kubectl logs -n cert-manager deploy/cert-manager --tail=100 || true
+              echo "::endgroup::"
+              exit 1
+            fi
+
+      - name: Deploy external-dns (Story 1.5)
+        run: |
+            if kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
+              helm upgrade --install external-dns ./external-dns/chart/external-dns \
+                --namespace external-dns --create-namespace \
+                -f external-dns/values.yaml \
+                --set 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn'=${{ vars.EXTERNAL_DNS_IAM_ROLE_ARN }} \
+                --wait --timeout 5m
+            else
+              echo "Gateway API CRD (httproutes.gateway.networking.k8s.io) not found — skipping external-dns install (Story 1.3 not deployed on this cluster yet)."
+            fi
+
+      - name: Deploy Secrets Store CSI driver (Story 1.5)
+        run: |
+            helm upgrade --install secrets-store-csi-driver \
+              ./secrets-store-csi-driver/chart/secrets-store-csi-driver \
+              --namespace kube-system \
+              -f secrets-store-csi-driver/values.yaml \
+              --wait --timeout 5m
+
+      - name: Deploy AWS Secrets Manager CSI provider (Story 1.5)
+        run: |
+            helm upgrade --install secrets-store-csi-driver-provider-aws \
+              ./secrets-store-csi-driver-provider-aws/chart/secrets-store-csi-driver-provider-aws \
+              --namespace kube-system \
+              -f secrets-store-csi-driver-provider-aws/values.yaml \
+              --wait --timeout 5m
+
+      - name: Deploy Alertmanager
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm dependency update eks-monitoring/alertmanager
+          helm upgrade --install alertmanager eks-monitoring/alertmanager \
+            --namespace monitoring \
+            --create-namespace \
+            -f eks-monitoring/alertmanager/values.yaml \
+            -f eks-monitoring/alertmanager/values-dev.yaml \
+            --wait \
+            --timeout 3m
+
+      - name: Deploy Grafana
+        run: |
+          helm upgrade --install grafana eks-monitoring/grafana \
+            --namespace monitoring \
+            --create-namespace \
+            -f eks-monitoring/grafana/values.yaml \
+            -f eks-monitoring/grafana/values-dev.yaml \
+            --wait \
+            --timeout 3m
+            
+
+      - name: Setup K8s User Roles
+        run: |
+          kubectl apply -f k8s-user-roles/developer-readonly.yaml
+          kubectl apply -f k8s-user-roles/devops-access.yaml
+          kubectl apply -f k8s-user-roles/app-deploy.yaml
+
+      - name: Finalize Deployment
+        run: |
+            echo "Final deployment steps and cleanup"

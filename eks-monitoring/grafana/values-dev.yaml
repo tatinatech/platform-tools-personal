@@ -1,0 +1,7 @@
+# =============================================================================
+# eks-monitoring/grafana/values-dev.yaml
+# Dev environment overrides
+# =============================================================================
+
+gateway:
+  host: "grafana-ubuntu-dev.312ubuntu.com"

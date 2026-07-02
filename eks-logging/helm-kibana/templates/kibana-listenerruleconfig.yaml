@@ -1,0 +1,11 @@
+apiVersion: gateway.k8s.aws/v1beta1
+kind: ListenerRuleConfiguration
+metadata:
+  name: kibana-rule
+  namespace: {{ .Values.namespace }}
+spec:
+  conditions:
+    - field: source-ip
+      sourceIPConfig:
+        values:
+          - {{ .Values.allowedSourceIP | quote }}
